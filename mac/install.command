@@ -18,8 +18,8 @@ mkdir -p "$ROOT"
 if [ ! -x "$ROOT/python/bin/python3" ]; then
   step "Getting the app's own Python (about 20 MB). It is separate from any Python you already have"
   URL="$(curl -fsSL https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest \
-        | grep -o "https://[^\"]*cpython-3\.13\.[0-9]*+[0-9]*-${PYARCH}-apple-darwin-install_only\.tar\.gz" | head -1)"
-  [ -n "$URL" ] || fail "Could not find the Python download. Try again in a minute."
+        | grep -Eo "https://[^\"]*cpython-3\.13\.[0-9]+(\+|%2B)[0-9]+-${PYARCH}-apple-darwin-install_only\.tar\.gz" | head -1)"
+  [ -n "$URL" ] || URL="https://github.com/astral-sh/python-build-standalone/releases/download/20241206/cpython-3.13.1%2B20241206-${PYARCH}-apple-darwin-install_only.tar.gz"
   curl -fL --progress-bar "$URL" -o "$ROOT/python.tar.gz"
   tar -xzf "$ROOT/python.tar.gz" -C "$ROOT" && rm -f "$ROOT/python.tar.gz"
 else
