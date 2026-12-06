@@ -1,0 +1,118 @@
+name: Mac app
+# Builds "Neo Video Director.app" on a real Mac, signs + notarizes it when the Apple secrets are set,
+# then installs it like a user would and renders one test frame with Blender to prove it works.
+on:
+  push:
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app bundle
+        run: |
+          set -e
+          APP="build/Neo Video Director.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          clang -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -o "$APP/Contents/MacOS/NeoVideoDirector" mac/launcher.c
+          cp mac/Info.plist "$APP/Contents/"
+          cp mac/start.sh mac/install.command mac/bootstrap.py "$APP/Contents/Resources/"
+          chmod +x "$APP/Contents/Resources/start.sh" "$APP/Contents/Resources/install.command"
+          mkdir -p icon.iconset
+          for s in 16 32 128 256 512; do
+            sips -z $s $s mac/icon-1024.png --out icon.iconset/icon_${s}x${s}.png >/dev/null
+            sips -z $((s*2)) $((s*2)) mac/icon-1024.png --out icon.iconset/icon_${s}x${s}@2x.png >/dev/null
+          done
+          iconutil -c icns icon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+      - name: Sign and notarize (when the Apple secrets are set)
+        env:
+          CERT_P12: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          CERT_PASS: ${{ secrets.MAC_CERT_PASSWORD }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -e
+          APP="build/Neo Video Director.app"
+          if [ -z "$CERT_P12" ]; then
+            echo "No Apple secrets yet: the app stays unsigned (right-click > Open on the Mac)."
+            codesign --force --deep -s - "$APP"
+            exit 0
+          fi
+          KC=build.keychain; KCP=$(uuidgen)
+          echo "$CERT_P12" | base64 --decode > cert.p12
+          security create-keychain -p "$KCP" $KC
+          security set-keychain-settings -lut 3600 $KC
+          security unlock-keychain -p "$KCP" $KC
+          security import cert.p12 -k $KC -P "$CERT_PASS" -T /usr/bin/codesign
+          security list-keychains -d user -s $KC login.keychain
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCP" $KC >/dev/null
+          ID=$(security find-identity -v -p codesigning $KC | grep "Developer ID Application" | head -1 | awk '{print $2}')
+          codesign --force --options runtime --timestamp -s "$ID" "$APP/Contents/MacOS/NeoVideoDirector"
+          codesign --force --options runtime --timestamp -s "$ID" "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+          echo "$API_KEY_P8" > key.p8
+          ditto -c -k --keepParent "$APP" notarize.zip
+          xcrun notarytool submit notarize.zip --key key.p8 --key-id "$API_KEY_ID" --issuer "$API_ISSUER" --wait --timeout 30m
+          xcrun stapler staple "$APP"
+          spctl -a -vv "$APP" || true
+          rm -f cert.p12 key.p8 notarize.zip
+      - name: Package
+        run: |
+          cd build && ditto -c -k --keepParent "Neo Video Director.app" ../NeoVideoDirector-Mac.zip && cd .. && ls -la NeoVideoDirector-Mac.zip
+      - name: Install like a user and render one test frame
+        env:
+          HR_CI: "1"
+        run: |
+          set -e
+          bash "build/Neo Video Director.app/Contents/Resources/install.command"
+          export LOCALAPPDATA="$HOME/Library/Application Support"
+          ROOT="$LOCALAPPDATA/HomeRender"
+          cd "$ROOT/app/agent"
+          nohup "$ROOT/python/bin/python3" homerender.py --no-update --no-window --port 7799 > "$RUNNER_TEMP/agent.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:7799/api/status >/dev/null && break; sleep 2; done
+          "$ROOT/python/bin/python3" - <<'PY'
+          import json, os, time, urllib.request
+          tok = json.load(open(os.path.expanduser("~/HomeRender/config.json")))["token"]
+          B = "http://127.0.0.1:7799"
+          def call(p, body=None):
+              r = urllib.request.Request(B + p, data=json.dumps(body).encode() if body is not None else None,
+                                         headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json"},
+                                         method="POST" if body is not None else "GET")
+              return json.load(urllib.request.urlopen(r, timeout=60))
+          print(json.dumps(call("/api/status"), indent=1)[:1500])
+          sb = {"title": "mac test", "aspect": "16:9", "set": {"environment": "forest", "light": "golden_hour", "weather": "clear"},
+                "cast": [{"id": "r", "asset": "robot", "name": "Robo"}],
+                "shots": [{"duration": 3, "actors": [{"cast": "r", "at": "center", "do": [{"action": "wave"}], "say": "Hello from a Mac!"}],
+                           "camera": {"shot": "medium", "angle": "eye_level", "side": "front", "subject": "r"}}]}
+          j = call("/api/jobs", {"storyboard": sb, "settings": {"preview": True, "width": 640, "height": 360, "samples": 8}})
+          for _ in range(300):
+              s = call(f"/api/jobs/{j['id']}")
+              if s["status"] in ("done", "failed", "cancelled"):
+                  break
+              time.sleep(3)
+          print("RESULT", s["status"], s.get("error", "")[-2000:], s.get("output"))
+          assert s["status"] == "done", "the test render failed"
+          import shutil; shutil.copy(s["output"], os.environ["GITHUB_WORKSPACE"] + "/mac-test-frame.png")
+          PY
+      - name: Agent log
+        if: always()
+        run: tail -n 200 "$RUNNER_TEMP/agent.log" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-build
+          path: |
+            NeoVideoDirector-Mac.zip
+            mac-test-frame.png
+      - name: Publish the download
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view mac-latest >/dev/null 2>&1 || gh release create mac-latest --title "Neo Video Director for Mac" --notes "The Mac app. It installs Python, Blender and the latest Neo Video Director the first time it opens, and updates itself after that."
+          gh release upload mac-latest NeoVideoDirector-Mac.zip --clobber
