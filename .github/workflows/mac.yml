@@ -95,7 +95,8 @@ jobs:
               if s["status"] in ("done", "failed", "cancelled"):
                   break
               time.sleep(3)
-          print("RESULT", s["status"], s.get("error", "")[-2000:], s.get("output"))
+          print("RESULT", s["status"], (s.get("error") or "")[-3000:], s.get("output"))
+          print("LOG", "\n".join((s.get("log") or [])[-80:]) if isinstance(s.get("log"), list) else str(s.get("log") or "")[-6000:])
           assert s["status"] == "done", "the test render failed"
           import shutil; shutil.copy(s["output"], os.environ["GITHUB_WORKSPACE"] + "/mac-test-frame.png")
           PY
