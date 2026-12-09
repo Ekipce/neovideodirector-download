@@ -1,23 +1,23 @@
 {
- "version": "0.89.0",
+ "version": "0.90.0",
  "file": "NeoVideoDirector-Setup.zip",
- "size": 105084306,
- "sha256": "6bff2c2a03c447356f6aea97ccdd88281ae2702a898cf765db1e9f30bc8e913c",
+ "size": 105085117,
+ "sha256": "fb7a50fc88a688038d82aa1821f0358c54df925c8da0c0b6378622de1e5beef0",
  "parts": [
   {
    "file": "NeoVideoDirector-Setup.zip.001",
    "size": 47185920,
-   "sha256": "9d64d0ca3927155363ff60a03df692982e3e61115dee2d8b919d6ac9343feed5"
+   "sha256": "ed681a114c130c990b36dce0d365a51cb251b5bdebd9bb58157181eb40ca987b"
   },
   {
    "file": "NeoVideoDirector-Setup.zip.002",
    "size": 47185920,
-   "sha256": "13e416ba12c6c8d3b306d898bf4f443f88868ad9e1caaced02f09cb516ea5b3c"
+   "sha256": "905647a9289378d88bde05a5663d9d108429819d1520533fd2f961bd91bf6c5a"
   },
   {
    "file": "NeoVideoDirector-Setup.zip.003",
-   "size": 10712466,
-   "sha256": "7085bd9dc51561610367e0c043de01432f9dfdfc61c82cdf8197fe06fafff0b8"
+   "size": 10713277,
+   "sha256": "e27a49f0b69ff77fc1456ebd1a14e1d990c2689917616b57e4e392d9a1118a8a"
   }
  ]
 }
